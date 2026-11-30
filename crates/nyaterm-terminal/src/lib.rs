@@ -1815,6 +1815,14 @@ impl TerminalCore {
                     self.advance_terminal_data_with_boundaries(&data, &boundaries);
                 }
                 GraphicsSegmentRef::Event(event) => {
+                    // The graphics pre-parser bypasses VTE's synchronized output
+                    // buffer. Apply earlier grid changes before using its cursor
+                    // or screen to handle this graphics command.
+                    if self.parser.sync_timeout().sync_timeout().is_some() {
+                        self.parser.stop_sync(&mut self.term);
+                        self.scroll_region_tracker.stop_sync();
+                        self.sync_after_parser_advance();
+                    }
                     if event == GraphicsEvent::ClearScrollback {
                         self.clear_scrollback();
                         return;
@@ -1899,12 +1907,16 @@ impl TerminalCore {
         let data = self.file_context_filter.filter(data);
         for part in data.chunks(16 * 1024) {
             self.parser.advance(&mut self.term, part);
-            self.drain_alacritty_events();
-            self.sync_presentation_state();
-            self.update_active_input_end();
-            self.stamp_changed_lines();
-            self.update_command_inference();
+            self.sync_after_parser_advance();
         }
+    }
+
+    fn sync_after_parser_advance(&mut self) {
+        self.drain_alacritty_events();
+        self.sync_presentation_state();
+        self.update_active_input_end();
+        self.stamp_changed_lines();
+        self.update_command_inference();
     }
 
     fn update_active_input_end(&mut self) {
