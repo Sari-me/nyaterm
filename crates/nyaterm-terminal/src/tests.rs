@@ -3469,6 +3469,45 @@ fn graphics_kitty_cursor_motion_via_advance() {
 }
 
 #[test]
+fn graphics_kitty_inline_preview_scrolls_to_leave_the_prompt_below_the_image() {
+    let mut screen = TerminalScreen::new(20, 5);
+    // Chafa sends an empty transmit header, pixel chunks, and an empty terminator.
+    screen.advance(b"\x1b[5;1H\x1b_Ga=T,f=32,s=1,v=1,c=4,r=3,m=1,q=2\x1b\\");
+    screen.advance(b"\x1b_Gm=1;/wAA/w==\x1b\\");
+    assert!(screen.snapshot().images.is_empty());
+    screen.advance(b"\x1b_Gm=0\x1b\\\r\nprompt$");
+
+    let snap = screen.snapshot();
+    let [image] = snap.images.as_slice() else {
+        panic!("expected one inline image");
+    };
+    assert!(image.above_text);
+    assert_eq!((image.row, image.col, image.height_cells), (1, 0, 3));
+    assert_eq!(snap.rows()[4].text, "prompt$");
+    assert_eq!(snap.cursor.row, 4);
+    assert_eq!(screen.scrollback_len(), 3);
+
+    screen.advance(b"\r\nprompt$");
+    assert_eq!(screen.snapshot().images[0].row, 0);
+    assert_eq!(screen.viewport_snapshot(1).images[0].row, 1);
+}
+
+#[test]
+fn graphics_kitty_no_cursor_motion_leaves_bottom_placement_clipped() {
+    let mut screen = TerminalScreen::new(20, 5);
+    screen.advance(b"\x1b[5;3H\x1b_Ga=T,f=24,s=1,v=1,c=4,r=3,C=1,z=-1;/wAA\x1b\\");
+
+    let snap = screen.snapshot();
+    let [image] = snap.images.as_slice() else {
+        panic!("expected one fixed placement");
+    };
+    assert!(!image.above_text);
+    assert_eq!((image.row, image.col, image.height_cells), (4, 2, 1));
+    assert_eq!((snap.cursor.row, snap.cursor.col), (4, 2));
+    assert_eq!(screen.scrollback_len(), 0);
+}
+
+#[test]
 fn graphics_after_scroll_in_same_chunk_stays_on_live_screen() {
     let mut screen = TerminalScreen::new(40, 3);
     screen.advance(b"one\r\ntwo\r\nthree\r\n\x1b_Ga=T,i=1,c=1,r=1,C=1;QUI=\x1b\\");

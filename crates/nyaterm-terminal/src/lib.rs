@@ -1819,7 +1819,7 @@ impl TerminalCore {
                         self.clear_scrollback();
                         return;
                     }
-                    let point = self.term.renderable_content().cursor.point;
+                    let point = self.term.grid().cursor.point;
                     let screen = self.active_graphics_screen();
                     let logical_origin = self.active_line_state().logical_origin;
                     let result = self.graphics.handle_on_screen(
@@ -1833,8 +1833,12 @@ impl TerminalCore {
                         self.cell_height_px,
                     );
                     if let Some(motion) = result.cursor_motion {
-                        // Apply Kitty's cursor movement policy via CUD and CHA.
-                        let ansi = motion.to_ansi();
+                        let last_row = self.rows - 1;
+                        // Logical image rows track full-screen scrolls. A partial
+                        // scroll region keeps the usual bounded cursor motion.
+                        let rows_before_scroll = (self.scroll_region() == (0, last_row))
+                            .then(|| last_row.saturating_sub(point.line.0 as usize));
+                        let ansi = motion.to_ansi(self.cols, rows_before_scroll);
                         self.sidecar.advance(&ansi);
                         self.parser.advance(&mut self.term, &ansi);
                         self.drain_alacritty_events();
